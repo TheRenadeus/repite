@@ -1,0 +1,11 @@
+{
+  "name": "Repite: registro de ejercicio", "short_name": "Repite", "lang": "es-CL",
+  "description": "Pesas, cardio, ejercicios en casa y medidas. Funciona sin conexión.",
+  "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#1746c7", "theme_color": "#1746c7", "categories": ["health", "fitness"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
