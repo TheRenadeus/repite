@@ -2,7 +2,8 @@ import { CATALOGO, GRUPOS, ACTIVIDADES } from './catalogo.js';
 import * as L from './logica.js';
 
 const CLAVE = 'repite';
-const VERSION = 1; // igual al número de CACHE en sw.js; va en los comentarios para saber qué versión usaban
+const BUZON = 'https://repite-buzon.renadeus.workers.dev/';
+const VERSION = 2; // igual al número de CACHE en sw.js; va en los comentarios para saber qué versión usaban
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const fmt = (n, d = 2) => Number(n).toLocaleString('es-CL', { maximumFractionDigits: d });
@@ -280,7 +281,6 @@ function hojaCuerpo(c) {
 }
 
 /* ---------- Comentarios para mejorar la app ---------- */
-const sinCompartir = () => db.ideas.filter(i => !i.compartida);
 function hojaIdea(i) {
   const donde = ['Toda la app', 'Hoy', 'Entrenamiento', 'Rutinas', 'Cardio', 'Historial', 'Progreso', 'Cuerpo', 'Más'];
   abrirHoja(i ? 'Editar comentario' : 'Dejar un comentario', `<p class="error" role="alert"></p>
@@ -288,33 +288,39 @@ function hojaIdea(i) {
     <label class="campo"><span>Sobre qué parte</span><select id="i-donde">${[...new Set([...donde, i?.donde || donde[0]])].map(d => `<option ${d === i?.donde ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label></div>
     <label class="campo"><span>Comentario</span><textarea id="i-texto" rows="5" maxlength="2000" placeholder="¿Qué cambiarías, qué falta o qué no se entiende?">${esc(i?.texto)}</textarea></label>
     <label class="campo"><span>Tu nombre (opcional)</span><input id="i-autor" maxlength="60" autocomplete="name" value="${esc(db.ajustes.autor)}"></label>
-    <div class="fila"><button class="b p" value="enviar">Guardar y enviar</button><button class="b" value="guardar">Solo guardar</button>${i ? `<button type="button" class="b peligro" data-a="borrar-idea" data-id="${i.id}">Eliminar</button>` : ''}</div>`, modo => {
+    <p class="s" style="margin-bottom:14px">Se envía este comentario, tu nombre si lo escribes y la versión de la app. Tus entrenamientos y medidas no se envían.</p>
+    <div class="fila"><button class="b p">${i?.compartida ? 'Enviar corrección' : 'Enviar comentario'}</button>${i ? `<button type="button" class="b peligro" data-a="borrar-idea" data-id="${i.id}">Eliminar</button>` : ''}</div>`, () => {
     const texto = $('#i-texto').value.trim();
     if (!texto) return error('Escribe tu comentario.');
-    const n = { id: i?.id || L.nuevoId(), creada: i?.creada ?? Date.now(), tipo: $('#i-tipo').value, donde: $('#i-donde').value, texto, compartida: null };
+    const n = { id: i?.id || crypto.randomUUID(), creada: i?.creada ?? Date.now(), tipo: $('#i-tipo').value, donde: $('#i-donde').value, texto, compartida: null, cola: true };
     db.ajustes.autor = $('#i-autor').value.trim();
     if (i) db.ideas = db.ideas.map(x => x.id === i.id ? n : x); else db.ideas.push(n);
     if (!guardar()) return;
-    cerrarHoja(); pintar();
-    if (modo === 'enviar') compartirIdeas(); else avisar('Comentario guardado. Falta enviarlo.');
+    cerrarHoja(); pintar(); enviarIdeas(true);
   });
 }
-/** Sin servidor: el texto sale por el menú Compartir del teléfono o, si no existe, se copia. */
-async function compartirIdeas() {
-  const ids = sinCompartir().map(i => i.id);
-  if (!ids.length) return;
-  const text = L.textoIdeas(sinCompartir(), db.ajustes.autor, VERSION);
-  let listo = '';
-  if (navigator.share) {
-    try { await navigator.share({ text }); listo = 'Gracias por tu comentario.'; }
-    catch (e) { if (e.name === 'AbortError') return avisar('No se envió. Tu comentario quedó guardado.'); }
+/** Envía al buzón lo que está en cola. Sin internet queda pendiente y se reintenta solo. */
+let enviando = false;
+async function enviarIdeas(avisa) {
+  const cola = db.ideas.filter(i => i.cola && !i.compartida);
+  if (enviando || !cola.length) return;
+  enviando = true;
+  let mal = '', bien = 0;
+  for (const i of cola) {
+    let r = null;
+    try {
+      r = await fetch(BUZON, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({ id: i.id, tipo: i.tipo, donde: i.donde, texto: i.texto, autor: db.ajustes.autor, version: VERSION }) });
+    } catch { /* sin conexión */ }
+    // Se busca de nuevo: mientras se enviaba pudo editarse, borrarse o recargarse.
+    const x = db.ideas.find(y => y.id === i.id && y.texto === i.texto);
+    if (r?.ok) { bien++; if (x) x.compartida = Date.now(); }
+    else if (r && r.status >= 400 && r.status < 500 && r.status !== 429) { if (x) x.cola = false; mal = 'No se pudo enviar el comentario. Quedó guardado para que lo revises.'; }
+    else { mal = 'Sin conexión con el buzón. El comentario se enviará solo más tarde.'; break; }
   }
-  if (!listo) {
-    try { await navigator.clipboard.writeText(text); listo = 'Comentario copiado. Pégalo en un mensaje para enviarlo.'; }
-    catch { return avisar('No se pudo compartir. Tu comentario quedó guardado.'); }
-  }
-  for (const i of db.ideas) if (ids.includes(i.id)) i.compartida = Date.now();
-  guardar(); pintar(); avisar(listo);
+  enviando = false; guardar();
+  if (location.hash === '#mas' && !$('dialog[open]')) pintar();
+  if (mal ? avisa : bien) avisar(mal || (avisa ? 'Comentario enviado. ¡Gracias!' : 'Se envió tu comentario pendiente.'));
 }
 
 /* ---------- Gráficos ---------- */
@@ -440,10 +446,9 @@ function vistaCuerpo() {
 function vistaMas() {
   const a = db.ajustes;
   return `<div class="c"><div class="cab"><h1>Más</h1></div><h2>Ideas para mejorar</h2>
-    <p style="margin-bottom:14px">¿Algo falta, molesta o no se entiende? Escríbelo aquí y envíalo por WhatsApp o correo.</p>
+    <p style="margin-bottom:14px">¿Algo falta, molesta o no se entiende? Escríbelo aquí y nos llega directo.</p>
     <button type="button" class="b p ancho" data-a="idea">Dejar un comentario</button>
-    ${db.ideas.length ? `<ul class="lista" style="margin-top:16px">${[...db.ideas].sort((x, y) => y.creada - x.creada).map(i => `<li><button type="button" class="abre" data-a="ver-idea" data-id="${i.id}"><b class="corta">${esc(i.texto)}</b><span class="s">${L.TIPOS_IDEA[i.tipo]}, ${esc(i.donde)}. ${fecha(i.creada, { day: 'numeric', month: 'short' })}, ${i.compartida ? 'compartido' : 'sin enviar'}</span></button></li>`).join('')}</ul>` : ''}
-    ${sinCompartir().length ? `<button type="button" class="b am ancho" style="margin-top:14px" data-a="enviar-ideas">Enviar ${plural(sinCompartir().length, 'comentario pendiente', 'comentarios pendientes')}</button>` : ''}
+    ${db.ideas.length ? `<ul class="lista" style="margin-top:16px">${[...db.ideas].sort((x, y) => y.creada - x.creada).map(i => `<li><button type="button" class="abre" data-a="ver-idea" data-id="${i.id}"><b class="corta">${esc(i.texto)}</b><span class="s">${L.TIPOS_IDEA[i.tipo]}, ${esc(i.donde)}. ${fecha(i.creada, { day: 'numeric', month: 'short' })}, ${i.compartida ? 'enviado' : i.cola ? 'se enviará cuando haya internet' : 'sin enviar'}</span></button></li>`).join('')}</ul>` : ''}
     <h2>Respaldo</h2>
     <p>Tus datos viven solo en este teléfono. Si borras los datos del navegador o cambias de equipo, se pierden sin un respaldo.</p><p class="s" style="margin:6px 0 14px">${a.respaldo ? 'Último respaldo: ' + fecha(a.respaldo, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Aún no has hecho un respaldo.'}</p>
     <div class="fila"><button type="button" class="b p" data-a="exportar">Exportar respaldo</button><button type="button" class="b" data-a="importar">Importar respaldo</button><button type="button" class="b" data-a="csv">Exportar a Excel (CSV)</button></div><input type="file" id="archivo" accept=".json,application/json" hidden>
@@ -515,8 +520,8 @@ const acciones = {
   editar(d) { db.edicion = structuredClone(db.sesiones.find(x => x.id === d.id)); guardar(); cerrarHoja(); location.hash = 'editar'; },
   'borrar-sesion'(d) { const s = db.sesiones.find(x => x.id === d.id); db.sesiones = db.sesiones.filter(x => x !== s); guardar(); cerrarHoja(); pintar(); avisar('Entrenamiento eliminado.', () => db.sesiones.push(s)); },
   'borrar-cuerpo'(d) { const c = db.cuerpo.find(x => x.id === d.id); db.cuerpo = db.cuerpo.filter(x => x !== c); guardar(); cerrarHoja(); pintar(); avisar('Registro eliminado.', () => db.cuerpo.push(c)); },
-  idea: () => hojaIdea(), 'ver-idea': d => hojaIdea(db.ideas.find(i => i.id === d.id)), 'enviar-ideas': compartirIdeas,
-  'borrar-idea'(d) { const i = db.ideas.find(x => x.id === d.id); db.ideas = db.ideas.filter(x => x !== i); guardar(); cerrarHoja(); pintar(); avisar('Comentario eliminado.', () => db.ideas.push(i)); },
+  idea: () => hojaIdea(), 'ver-idea': d => hojaIdea(db.ideas.find(i => i.id === d.id)),
+  'borrar-idea'(d) { const i = db.ideas.find(x => x.id === d.id); db.ideas = db.ideas.filter(x => x !== i); guardar(); cerrarHoja(); pintar(); avisar(i.compartida ? 'Eliminado de este teléfono. Ya se había enviado.' : 'Comentario eliminado.', () => db.ideas.push(i)); },
   'mas-historial'() { verN += 40; pintar(); },
   metrica(d) { medProg = d.m; pintar(); }, medida(d) { medCuerpo = d.m; pintar(); },
 
@@ -579,7 +584,7 @@ document.addEventListener('click', e => {
   if (e.target.id === 'hoja') return cerrarHoja();
   const b = e.target.closest('[data-a]'); if (b) acciones[b.dataset.a](b.dataset);
 });
-$('#hoja').addEventListener('submit', e => { e.preventDefault(); alEnviar?.(e.submitter?.value); });
+$('#hoja').addEventListener('submit', e => { e.preventDefault(); alEnviar?.(); });
 $('#hoja').addEventListener('close', () => document.body.append($('#aviso')));
 
 document.addEventListener('input', e => {
@@ -618,7 +623,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && d !== dia) { dia = d; if (!location.hash || location.hash === '#hoy') pintar(); }
 });
 
-pintar(); bloqueo();
+addEventListener('online', () => enviarIdeas());
+
+pintar(); bloqueo(); enviarIdeas();
 if (dañado) avisar('Los datos guardados no se pudieron leer. Quedó una copia; importa tu último respaldo en Más.');
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) navigator.serviceWorker.register('sw.js');

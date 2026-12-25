@@ -53,16 +53,17 @@ test('respaldo: rechaza ajenos y limpia lo inválido', () => {
   assert.equal(r.sesiones[0].ejercicios[0].series[0].kg, null);
   assert.equal(r.propios[0].id, 'raro'); assert.equal(r.propios[0].tipo, 'reps');
 });
-test('comentarios: respaldo antiguo sin ellos, limpieza y mensaje en orden', () => {
+test('comentarios: respaldo antiguo sin ellos, y limpieza', () => {
   assert.deepEqual(L.normalizar({ rutinas: [], sesiones: [] }).ideas, []);
   const t = new Date(2026, 11, 24, 12).getTime();
   const { ideas } = L.normalizar({ rutinas: [], sesiones: [], ideas: [
     { id: 'b', creada: t + 1, tipo: 'constructor', donde: 'Hoy', texto: 'Segundo' }, { id: 'a', creada: t, tipo: 'falla', donde: 'Cardio', texto: 'Primero', compartida: 5 }, { id: 'c', texto: '  ' }] });
-  assert.equal(ideas.length, 2); assert.equal(ideas[0].tipo, 'idea'); assert.equal(ideas[1].compartida, 5);
-  assert.equal(L.textoIdeas(ideas, 'Ana', 1), 'Comentarios sobre Repite de Ana (versión 1)\n\n1. Algo falla, Cardio (24-12-2026)\nPrimero\n\n2. Idea, Hoy (24-12-2026)\nSegundo');
+  assert.equal(ideas.length, 2); assert.equal(ideas[0].tipo, 'idea'); assert.equal(ideas[1].compartida, 5); assert.equal(ideas[1].cola, false);
 });
-test('la versión de app.js y sw.js coincide', () => {
+test('la versión de app.js y sw.js coincide y el buzón está permitido', () => {
   const lee = (f, r) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').match(r)[1];
+  // Sin este permiso el navegador bloquea el envío de comentarios.
+  assert.ok(lee('index.html', /connect-src ([^;"]+)/).split(' ').includes(new URL(lee('app.js', /const BUZON = '([^']+)'/)).origin));
   assert.equal(lee('app.js', /const VERSION = (\d+)/), lee('sw.js', /repite-v(\d+)/));
 });
 test('csv: coma decimal, comillas y fórmulas neutralizadas', () => {

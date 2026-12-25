@@ -142,18 +142,12 @@ export function normalizar(x) {
     rutinas: unicos(arr(x.rutinas).map(r => ({ id: id(r.id), nombre: txt(r.nombre, 'Rutina'), ejercicios: arr(r.ejercicios).map(e => ({ ej: ej(e.ej), series: Math.round(rango(e.series, 1, 20, 3)) })) }))),
     sesiones: unicos(arr(x.sesiones).map(sesion)),
     cuerpo: unicos(arr(x.cuerpo).filter(c => /^\d{4}-\d\d-\d\d$/.test(c.fecha)).map(c => ({ id: id(c.id), fecha: c.fecha, ...Object.fromEntries(MEDIDAS.map(([k]) => [k, n(c[k])])) }))),
-    ideas: unicos(arr(x.ideas).filter(i => txt(i.texto).trim()).map(i => ({ id: id(i.id), creada: rango(i.creada, 0, 8e15, 0), tipo: Object.hasOwn(TIPOS_IDEA, i.tipo) ? i.tipo : 'idea', donde: txt(i.donde, 'Toda la app', 40), texto: txt(i.texto, '', 2000), compartida: n(i.compartida) }))),
+    ideas: unicos(arr(x.ideas).filter(i => txt(i.texto).trim()).map(i => ({ id: id(i.id), creada: rango(i.creada, 0, 8e15, 0), tipo: Object.hasOwn(TIPOS_IDEA, i.tipo) ? i.tipo : 'idea', donde: txt(i.donde, 'Toda la app', 40), texto: txt(i.texto, '', 2000), compartida: n(i.compartida), cola: i.cola === true }))),
     activa: abierta(x.activa), edicion: abierta(x.edicion),
   };
   if (x.descanso && n(x.descanso.fin) !== null && n(x.descanso.total)) db.descanso = { fin: x.descanso.fin, total: x.descanso.total };
   return db;
 }
-
-/** Mensaje listo para WhatsApp o correo, del comentario más antiguo al más nuevo. */
-export const textoIdeas = (ideas, autor, version) => [
-  `Comentarios sobre Repite${autor ? ' de ' + autor : ''} (versión ${version})`,
-  ...[...ideas].sort((a, b) => a.creada - b.creada).map((i, k) => `${k + 1}. ${TIPOS_IDEA[i.tipo]}, ${i.donde} (${fechaLocal(i.creada).split('-').reverse().join('-')})\n${i.texto}`),
-].join('\n\n');
 
 /** CSV con punto y coma y coma decimal, para Excel en español. */
 export function aCSV(db, nombreDe) {

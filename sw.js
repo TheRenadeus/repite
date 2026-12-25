@@ -1,5 +1,5 @@
 // Cambia este número en cada publicación para que el teléfono tome la versión nueva.
-const CACHE = 'repite-v1';
+const CACHE = 'repite-v2';
 const APP = ['./', 'app.css', 'app.js', 'logica.js', 'catalogo.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Solo se borran cachés propias: en github.io el origen se comparte con otras apps.
